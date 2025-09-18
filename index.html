@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>伯方の塩避け</title>
+<link rel="icon" href="salt.png">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.175.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from "three";
+
+const bgm = new Audio('hakata.mp3');
+bgm.loop = false;
+bgm.volume = 0.5;
+
+// =========================
+// ① シーン・カメラ・レンダラー
+// =========================
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(
+  75,
+  window.innerWidth / window.innerHeight,
+  0.1,
+  1000
+);
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// =========================
+// ③ プレイヤー立方体
+// =========================
+const textureLoader = new THREE.TextureLoader();
+const goatTexture = textureLoader.load("goat.png");
+const player = new THREE.Mesh(
+  new THREE.BoxGeometry(0.3,0.3,0.3),
+  new THREE.MeshBasicMaterial({ map: goatTexture, transparent:true })
+);
+player.position.y = 1;
+scene.add(player);
+
+// =========================
+// カメラモード管理
+// =========================
+let cameraMode = 3; // デフォルトは三人称
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === "Digit1") cameraMode = 1;
+  if (e.code === "Digit2") cameraMode = 2;
+  if (e.code === "Digit3") cameraMode = 3;
+});
+
+// =========================
+// カメラ更新処理
+// =========================
+function updateCamera() {
+  if (cameraMode === 1) {
+    // 一人称視点
+    camera.position.copy(player.position);
+    camera.position.y += 0.2;  // 少し上にする
+    camera.position.z += -0.25;  // 顔の前に
+    camera.lookAt(
+      player.position.x,
+      player.position.y,
+      player.position.z - 5
+    );
+  } else if (cameraMode === 2) {
+    // 真上視点
+    camera.position.set(player.position.x, 15, player.position.z);
+    camera.lookAt(player.position);
+  } else if (cameraMode === 3) {
+    // 三人称視点（いつもの）
+    camera.position.set(player.position.x, 5, player.position.z + 5);
+    camera.lookAt(player.position);
+  }
+}
+
+
+
+
+
+let score = 0;
+
+// =========================
+// SpawnSaltクラス
+// =========================
+class SpawnSalt {
+  constructor(speed){
+    const geo = new THREE.BoxGeometry(0.5,0.5,0.5);
+    const tex = textureLoader.load("salt.png");
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent:true });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.speed = speed || 0.05;
+    this.reset();
+  }
+
+  reset(){
+    this.mesh.position.x = Math.random()*20 - 10; // -10〜10
+    this.mesh.position.y = 1.0;
+    this.mesh.position.z = -10; // 前方から出現
+  }
+
+  update(){
+     this.mesh.position.z += this.speed; // プレイヤーに向かって進む
+    if(this.mesh.position.z > 10) {
+this.reset(); // 画面外に行ったらリセット
+score += 1;
+    } 
+  }
+}
+
+// =========================
+// グリッド
+// =========================
+const gridHelper = new THREE.GridHelper(20,20);
+scene.add(gridHelper);
+
+// =========================
+// 塩ボトルを複数召喚
+// =========================
+const salts = [];
+setInterval(() => {
+for(let i=0;i<10;i++){
+  const s = new SpawnSalt(0.05 + Math.random()*0.1);
+  salts.push(s);
+  scene.add(s.mesh);
+}
+}, 10000)
+
+for(let i=0;i<10;i++){
+  const s = new SpawnSalt(0.05 + Math.random()*0.1);
+  salts.push(s);
+  scene.add(s.mesh);
+}
+
+// =========================
+// カメラ位置
+// =========================
+camera.position.z = 5;
+camera.position.y = 5;
+camera.lookAt(player.position);
+
+// =========================
+// キー入力
+// =========================
+const keys = {};
+document.addEventListener('keydown', e => keys[e.code]=true);
+document.addEventListener('keyup', e => keys[e.code]=false);
+
+let speed = 0.1;
+
+function checkCollision(player, salts) {
+  const playerBox = new THREE.Box3().setFromObject(player);
+  for (let s of salts) {
+    const saltBox = new THREE.Box3().setFromObject(s.mesh);
+    if (playerBox.intersectsBox(saltBox)) {
+      return true; // 当たった
+    }
+  }
+  return false;
+}
+
+// キー入力と速度管理（このブロックで一元管理）
+let slowSpeed = 0.05;   // 低速
+let normalSpeed = 0.1;  // 通常
+
+// カメラモード切替の既存ハンドラは残してOK（Digit1,2,3）
+// ここでは移動キーと低速（Wキー）の処理をまとめる
+document.addEventListener("keydown", (e) => {
+  keys[e.code] = true;
+
+  // Wキーを押したら低速モードに
+  if (e.code === "KeyW") {
+    speed = slowSpeed;
+  }
+});
+
+document.addEventListener("keyup", (e) => {
+  keys[e.code] = false;
+
+  // Wキーを離したら通常速度に戻す
+  if (e.code === "KeyW") {
+    speed = normalSpeed;
+  }
+});
+
+// =========================
+// アニメーション
+// =========================
+let gameOver = false;
+
+function animate(){
+  requestAnimationFrame(animate);
+
+  if(gameOver) return; // 一度ゲームオーバーになったら描画停止
+
+  // プレイヤー回転
+  player.rotation.x += 0.01;
+  player.rotation.y += 0.01;
+
+  // 左右移動
+  if((keys['ArrowLeft'] || keys['KeyA']) && player.position.x > -10){
+    player.position.x -= speed;
+    bgm.pause();
+    bgm.currentTime = 0.5;
+    bgm.play();
+  }
+  if((keys['ArrowRight'] || keys['KeyD']) && player.position.x < 10){
+    player.position.x += speed;
+    bgm.pause();
+    bgm.currentTime = 0.5;
+    bgm.play();
+  }
+
+  // 🎥 カメラ更新（ここを追加）
+  updateCamera();
+
+  // 塩ボトル更新
+  salts.forEach(s => s.update());
+
+  // 当たり判定
+  if(!gameOver && checkCollision(player, salts)){
+    gameOver = true;
+    bgm.pause();
+    bgm.currentTime = 0.5;
+    bgm.volume = 1.0;
+    bgm.play();
+    alert("スコア" + score + "\n" + "塩の取り過ぎで死亡した!\nOKを押して再度挑戦！");
+    window.location.reload();
+  }
+
+  renderer.render(scene, camera);
+}
+
+
+animate();
+</script>
+</head>
+<body style="margin:0; background:black;"></body>
+</html>
